@@ -31,13 +31,11 @@ $lang['filename_sanitizer_legend'] = 'Dateinamen';
 /**
  * Reference
  */
-$settingsService = System::getContainer()->get(\HeimrichHannot\FilenameSanitizerBundle\DataContainer\SettingsContainer::class);
-
 $lang['reference']['filenameSanitizerBundle'] = [
     'validAlphabets' => [
-        $settingsService::CAPITAL_LETTERS => 'Großbuchstaben',
-        $settingsService::SMALL_LETTERS   => 'Kleinbuchstaben',
-        $settingsService::NUMBERS         => 'Zahlen',
-        $settingsService::SPECIAL_CHARS   => 'Sonderzeichen',
+        \HeimrichHannot\FilenameSanitizerBundle\DataContainer\SettingsContainer::CAPITAL_LETTERS => 'Großbuchstaben',
+        \HeimrichHannot\FilenameSanitizerBundle\DataContainer\SettingsContainer::SMALL_LETTERS   => 'Kleinbuchstaben',
+        \HeimrichHannot\FilenameSanitizerBundle\DataContainer\SettingsContainer::NUMBERS         => 'Zahlen',
+        \HeimrichHannot\FilenameSanitizerBundle\DataContainer\SettingsContainer::SPECIAL_CHARS   => 'Sonderzeichen',
     ]
 ];

@@ -1,111 +1,54 @@
 <?php
 
 /*
- * Copyright (c) 2022 Heimrich & Hannot GmbH
+ * Copyright (c) 2026 Heimrich & Hannot GmbH
  *
  * @license LGPL-3.0-or-later
  */
 
 namespace HeimrichHannot\FilenameSanitizerBundle\Command;
 
-use Contao\CoreBundle\Command\AbstractLockedCommand;
 use Contao\CoreBundle\Framework\ContaoFramework;
 use Contao\File;
 use Contao\FilesModel;
 use Contao\Folder;
+use Contao\Model\Collection;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Connection;
 use HeimrichHannot\FilenameSanitizerBundle\Util\FilenameSanitizerUtil;
-use HeimrichHannot\UtilsBundle\Container\ContainerUtil;
-use HeimrichHannot\UtilsBundle\Database\DatabaseUtil;
-use HeimrichHannot\UtilsBundle\File\FileUtil;
-use HeimrichHannot\UtilsBundle\Model\ModelUtil;
-use HeimrichHannot\UtilsBundle\String\StringUtil;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Command\LockableTrait;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-class SanitizeCommand extends AbstractLockedCommand
+#[AsCommand(
+    name: 'huh_filename_sanitizer:sanitize',
+    description: 'Sanitizes filenames in a Contao CMS instance. Please use it with caution!',
+)]
+class SanitizeCommand extends Command
 {
-    /**
-     * @var SymfonyStyle
-     */
-    protected $io;
-    /**
-     * @var ContaoFramework
-     */
-    protected $framework;
-    /**
-     * @var DatabaseUtil
-     */
-    protected $databaseUtil;
-    /**
-     * @var FileUtil
-     */
-    protected $fileUtil;
+    use LockableTrait;
 
-    /**
-     * @var mixed
-     */
-    protected $ids;
-
-    /**
-     * @var mixed
-     */
-    protected $paths;
-
-    /**
-     * @var string
-     */
-    protected $domain;
-
-    /**
-     * @var bool
-     */
-    protected $dryRun;
-
-    /**
-     * @var bool
-     */
-    protected $recursive;
-    /**
-     * @var ModelUtil
-     */
-    private $modelUtil;
-    /**
-     * @var FilenameSanitizerUtil
-     */
-    private $util;
-    /**
-     * @var ContainerUtil
-     */
-    private $containerUtil;
-    /**
-     * @var StringUtil
-     */
-    private $stringUtil;
+    protected SymfonyStyle $io;
+    protected array $ids = [];
+    protected array $paths = [];
+    protected ?string $domain = null;
+    protected bool $dryRun = false;
+    protected bool $recursive = false;
 
     public function __construct(
-        ContaoFramework $contaoFramework,
-        DatabaseUtil $databaseUtil,
-        ModelUtil $modelUtil,
-        FileUtil $fileUtil,
-        FilenameSanitizerUtil $util,
-        ContainerUtil $containerUtil,
-        StringUtil $stringUtil,
-        $name = null
+        private readonly ContaoFramework $framework,
+        private readonly Connection $connection,
+        private readonly FilenameSanitizerUtil $util,
+        private readonly string $projectDir,
     ) {
-        $this->framework = $contaoFramework;
-        $this->databaseUtil = $databaseUtil;
-        $this->fileUtil = $fileUtil;
-        $this->modelUtil = $modelUtil;
-        $this->util = $util;
-        $this->containerUtil = $containerUtil;
-        $this->stringUtil = $stringUtil;
-
-        parent::__construct($name);
+        parent::__construct();
     }
 
-    public function findMultipleFoldersByFolder($strPath, array $arrOptions = [])
+    public function findMultipleFoldersByFolder(string $strPath, array $arrOptions = []): ?Collection
     {
         $t = 'tl_files';
         $strPath = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $strPath);
@@ -113,16 +56,9 @@ class SanitizeCommand extends AbstractLockedCommand
         return FilesModel::findBy(["$t.type='folder' AND $t.path LIKE ? AND $t.path NOT LIKE ?"], [$strPath.'/%', $strPath.'/%/%'], $arrOptions);
     }
 
-    /**
-     * {@inheritdoc}
-     */
-    protected function configure()
+    protected function configure(): void
     {
-        $this->setName('huh_filename_sanitizer:sanitize')->setDescription(
-            'Sanitizes filenames in a Contao CMS instance. Please use it with caution!'
-        );
-
-        $this->addOption('dry-run', null, InputOption::VALUE_OPTIONAL, 'See what the command would do', false);
+        $this->addOption('dry-run', null, InputOption::VALUE_NONE, 'See what the command would do');
 
         $this->addOption('ids', null, InputOption::VALUE_OPTIONAL,
             'Pass in one or a *pipe* separated list of IDs (tl_files.id); example: 1|2|3');
@@ -130,24 +66,35 @@ class SanitizeCommand extends AbstractLockedCommand
         $this->addOption('paths', null, InputOption::VALUE_OPTIONAL,
             'Pass in one or a *pipe* separated list of paths (relative to the Contao root directory); example: files|files/some-folder|files/Hello, John');
 
-        $this->addOption('recursive', 'R', InputOption::VALUE_OPTIONAL, 'Also process files/folders inside folders', false);
+        $this->addOption('recursive', 'R', InputOption::VALUE_NONE, 'Also process files/folders inside folders');
 
         $this->addOption('domain', null, InputOption::VALUE_OPTIONAL,
             'The domain for the htaccess rewrite rules');
     }
 
-    /**
-     * {@inheritdoc}
-     */
-    protected function executeLocked(InputInterface $input, OutputInterface $output)
+    protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $this->io = new SymfonyStyle($input, $output);
-        $this->rootDir = $this->getContainer()->getParameter('kernel.project_dir');
 
+        if (!$this->lock()) {
+            $this->io->error('The command is already running in another process.');
+
+            return Command::FAILURE;
+        }
+
+        try {
+            return $this->sanitizeFiles($input);
+        } finally {
+            $this->release();
+        }
+    }
+
+    protected function sanitizeFiles(InputInterface $input): int
+    {
         $this->framework->initialize();
 
-        $this->dryRun = (false !== $input->getOption('dry-run'));
-        $this->recursive = (false !== $input->getOption('recursive'));
+        $this->dryRun = (bool) $input->getOption('dry-run');
+        $this->recursive = (bool) $input->getOption('recursive');
 
         $this->domain = $input->getOption('domain');
 
@@ -161,9 +108,7 @@ class SanitizeCommand extends AbstractLockedCommand
             $this->paths = explode('|', $input->getOption('paths'));
 
             // remove trailing slashes
-            $this->paths = array_map(function ($path) {
-                return $this->stringUtil->removeTrailingString('/', $path);
-            }, $this->paths);
+            $this->paths = array_map(static fn (string $path): string => rtrim($path, '/'), $this->paths);
         } else {
             $this->paths = [];
         }
@@ -173,7 +118,7 @@ class SanitizeCommand extends AbstractLockedCommand
         if (empty($this->ids) && empty($this->paths)) {
             $this->io->error('You have to either pass in ids or paths in order to proceed.');
 
-            return 0;
+            return Command::SUCCESS;
         }
 
         // avoid sql injection
@@ -210,13 +155,13 @@ class SanitizeCommand extends AbstractLockedCommand
         if (empty($records)) {
             $this->io->success('No file or folder names need to be sanitized.');
 
-            return 0;
+            return Command::SUCCESS;
         }
 
         $answer = $this->io->confirm(sprintf('The %s files/folders above will be renamed. Do you want to proceed?', \count($records)), false);
 
         if (!$answer) {
-            return 0;
+            return Command::SUCCESS;
         }
 
         $answer = $this->io->confirm('Did you create a backup of the database table "tl_files" and your "files" folder for the worst case?', false);
@@ -224,7 +169,7 @@ class SanitizeCommand extends AbstractLockedCommand
         if (!$answer) {
             $this->io->error('Please create a backup of tl_files and your files folder first!');
 
-            return 0;
+            return Command::SUCCESS;
         }
 
         $this->sanitize($records);
@@ -233,10 +178,10 @@ class SanitizeCommand extends AbstractLockedCommand
 
         $this->io->success('Sanitizing finished.');
 
-        return 0;
+        return Command::SUCCESS;
     }
 
-    protected function sanitize($records)
+    protected function sanitize(array $records): void
     {
         foreach ($records as $path => $record) {
             $data = $record['data'];
@@ -269,12 +214,12 @@ class SanitizeCommand extends AbstractLockedCommand
         }
     }
 
-    protected function outputHtaccessRewriteRules($records)
+    protected function outputHtaccessRewriteRules(array $records): void
     {
         $basePrinted = false;
 
         foreach ($records as $path => $record) {
-            $newFile = $this->databaseUtil->findResultByPk('tl_files', $record['data']['id']);
+            $newFile = FilesModel::findById($record['data']['id']);
 
             if (null !== $newFile && ($this->dryRun || $newFile->path !== $path) && $newFile->path) {
                 if (!$basePrinted) {
@@ -290,36 +235,31 @@ class SanitizeCommand extends AbstractLockedCommand
         }
     }
 
-    protected function retrieveFiles(array $ids, array $paths)
+    protected function retrieveFiles(array $ids, array $paths): array
     {
         $result = [];
 
-        if (!empty($ids) && \is_array($ids)) {
-            $records = $this->databaseUtil->findResultsBy('tl_files', ['tl_files.id IN ('.implode(',', $ids).')'], []);
+        if (!empty($ids)) {
+            $rows = $this->connection->fetchAllAssociative(
+                'SELECT * FROM tl_files WHERE id IN (?)',
+                [$ids],
+                [ArrayParameterType::INTEGER],
+            );
 
-            if (null !== $records && $records->numRows > 0) {
-                while ($records->next()) {
-                    $result[$records->path] = $records->row();
-
-                    $result = $this->retrieveChildren($records, $result);
-                }
+            foreach ($rows as $row) {
+                $result[$row['path']] = $row;
+                $result = $this->retrieveChildren($row, $result);
             }
         }
 
-        if (!empty($paths) && \is_array($paths)) {
+        if (!empty($paths)) {
             // special case "files"
-            if (\in_array('files', $paths)) {
-                $records = $this->modelUtil->callModelMethod('tl_files', 'findAll', $paths);
-            } else {
-                $records = $this->modelUtil->callModelMethod('tl_files', 'findMultipleByPaths', $paths);
-            }
+            $records = \in_array('files', $paths, true) ? FilesModel::findAll() : FilesModel::findMultipleByPaths($paths);
 
-            if (null !== $records) {
-                while ($records->next()) {
-                    $result[$records->path] = $records->row();
-
-                    $result = $this->retrieveChildren($records, $result);
-                }
+            foreach ($records ?? [] as $record) {
+                $row = $record->row();
+                $result[$row['path']] = $row;
+                $result = $this->retrieveChildren($row, $result);
             }
         }
 
@@ -328,29 +268,29 @@ class SanitizeCommand extends AbstractLockedCommand
         return $result;
     }
 
-    protected function retrieveChildren($record, $result)
+    protected function retrieveChildren(array $record, array $result): array
     {
-        if (!$this->recursive || 'folder' !== $record->type) {
+        if (!$this->recursive || 'folder' !== $record['type']) {
             return $result;
         }
 
         // get direct children of the folder (non-recursive)
-        $fileChildren = $this->modelUtil->callModelMethod('tl_files', 'findMultipleFilesByFolder', $record->path);
+        $fileChildren = FilesModel::findMultipleFilesByFolder($record['path']);
 
-        if (null !== $fileChildren) {
+        if ($fileChildren instanceof Collection) {
             $result = array_merge($result, $this->retrieveFiles([], $fileChildren->fetchEach('path')));
         }
 
-        $folderChildren = $this->findMultipleFoldersByFolder($record->path);
+        $folderChildren = $this->findMultipleFoldersByFolder($record['path']);
 
-        if (null !== $folderChildren) {
+        if ($folderChildren instanceof Collection) {
             $result = array_merge($result, $this->retrieveFiles([], $folderChildren->fetchEach('path')));
         }
 
         return $result;
     }
 
-    protected function cleanupFiles($records)
+    protected function cleanupFiles(array $records): array
     {
         $result = [];
         $hints = [];
@@ -363,10 +303,10 @@ class SanitizeCommand extends AbstractLockedCommand
 
             $sanitizedFilename = $this->util->sanitizeString($filename);
 
-            $sanitized = 'folder' === $record['type'] ? $sanitizedFilename : $sanitizedFilename.($pathInfo['extension'] ? '.'.strtolower($pathInfo['extension']) : '');
+            $sanitized = 'folder' === $record['type'] ? $sanitizedFilename : $sanitizedFilename.(!empty($pathInfo['extension']) ? '.'.strtolower($pathInfo['extension']) : '');
 
             // remove files not existing
-            if (!file_exists($this->containerUtil->getProjectDir().'/'.$path)) {
+            if (!file_exists($this->projectDir.'/'.$path)) {
                 $hints[] = 'Skipping "'.$path.'" since the file/folder does not exist in the file system.';
 
                 continue;
@@ -380,7 +320,7 @@ class SanitizeCommand extends AbstractLockedCommand
             }
 
             // remove files where the sanitized version already exists in order to prevent data loss
-            if (file_exists($this->containerUtil->getProjectDir().'/'.$pathInfo['dirname'].'/'.$sanitized)) {
+            if (file_exists($this->projectDir.'/'.$pathInfo['dirname'].'/'.$sanitized)) {
                 $hints[] = 'Skipping "'.$path.'" since a file/folder with the sanitized filename "'.$sanitized.'" already exists in the file system.';
 
                 continue;

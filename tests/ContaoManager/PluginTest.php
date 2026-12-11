@@ -1,7 +1,7 @@
 <?php
 
 /*
- * Copyright (c) 2021 Heimrich & Hannot GmbH
+ * Copyright (c) 2026 Heimrich & Hannot GmbH
  *
  * @license LGPL-3.0-or-later
  */
@@ -10,23 +10,18 @@ namespace HeimrichHannot\FilenameSanitizerBundle\Test\ContaoManager;
 
 use Contao\CoreBundle\ContaoCoreBundle;
 use Contao\ManagerPlugin\Bundle\Parser\DelegatingParser;
-use Contao\TestCase\ContaoTestCase;
 use HeimrichHannot\FilenameSanitizerBundle\ContaoManager\Plugin;
 use HeimrichHannot\FilenameSanitizerBundle\HeimrichHannotContaoFilenameSanitizerBundle;
+use PHPUnit\Framework\TestCase;
 
-class PluginTest extends ContaoTestCase
+class PluginTest extends TestCase
 {
-    public function testInstantiation()
+    public function testGetBundles(): void
     {
-        $this->assertInstanceOf(Plugin::class, new Plugin());
-    }
+        $bundles = (new Plugin())->getBundles(new DelegatingParser());
 
-    public function testGetBundles()
-    {
-        $plugin = new Plugin();
-        $bundles = $plugin->getBundles(new DelegatingParser());
         $this->assertCount(1, $bundles);
         $this->assertSame(HeimrichHannotContaoFilenameSanitizerBundle::class, $bundles[0]->getName());
-        $this->assertSame(ContaoCoreBundle::class, $bundles[0]->getLoadAfter()[0]);
+        $this->assertSame([ContaoCoreBundle::class], $bundles[0]->getLoadAfter());
     }
 }

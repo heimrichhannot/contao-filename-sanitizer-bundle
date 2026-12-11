@@ -1,50 +1,51 @@
 <?php
 
 /*
- * Copyright (c) 2021 Heimrich & Hannot GmbH
+ * Copyright (c) 2026 Heimrich & Hannot GmbH
  *
  * @license LGPL-3.0-or-later
  */
 
 namespace HeimrichHannot\FilenameSanitizerBundle\DataContainer;
 
+use Contao\CoreBundle\DependencyInjection\Attribute\AsCallback;
+use Contao\DataContainer;
 use Contao\File;
 use Contao\Folder;
 use HeimrichHannot\FilenameSanitizerBundle\Util\FilenameSanitizerUtil;
 
 class FilesContainer
 {
-    /**
-     * @var FilenameSanitizerUtil
-     */
-    private $util;
-
-    public function __construct(FilenameSanitizerUtil $util)
-    {
-        $this->util = $util;
+    public function __construct(
+        private readonly FilenameSanitizerUtil $util,
+        private readonly string $projectDir,
+    ) {
     }
 
-    public function sanitizeFilename($dc)
+    /**
+     * Saving a file or folder in the file manager sanitizes its name, also when the name field did not change (the
+     * name's save_callback only runs on a change). After a rename the old path is gone; the save_callback below has
+     * sanitized the new name already.
+     */
+    #[AsCallback(table: 'tl_files', target: 'config.onsubmit')]
+    public function sanitizeFilename(DataContainer $dc): void
     {
-        $type = $dc->activeRecord->type;
+        $path = (string) $dc->id;
 
-        if ('folder' === $type) {
-            if (null === ($folder = new Folder($dc->activeRecord->path))) {
-                return;
-            }
+        if ('' === $path || str_contains($path, '__new__') || !file_exists($this->projectDir.'/'.$path)) {
+            return;
+        }
 
-            $this->util->sanitizeFolder($folder);
+        if (is_dir($this->projectDir.'/'.$path)) {
+            $this->util->sanitizeFolder(new Folder($path));
         } else {
-            if (null === ($file = new File($dc->activeRecord->path))) {
-                return;
-            }
-
-            $this->util->sanitizeFile($file);
+            $this->util->sanitizeFile(new File($path));
         }
     }
 
-    public function sanitizeFilenameOnSave($value, $dc)
+    #[AsCallback(table: 'tl_files', target: 'fields.name.save')]
+    public function sanitizeFilenameOnSave(mixed $value, DataContainer $dc): string
     {
-        return $this->util->sanitizeString($value);
+        return $this->util->sanitizeString((string) $value);
     }
 }

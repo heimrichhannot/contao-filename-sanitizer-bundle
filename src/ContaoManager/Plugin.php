@@ -21,18 +21,15 @@ class Plugin implements BundlePluginInterface, ConfigPluginInterface
     /**
      * {@inheritdoc}
      */
-    public function getBundles(ParserInterface $parser)
+    public function getBundles(ParserInterface $parser): array
     {
         return [
             BundleConfig::create(HeimrichHannotContaoFilenameSanitizerBundle::class)->setLoadAfter([ContaoCoreBundle::class]),
         ];
     }
 
-    public function registerContainerConfiguration(LoaderInterface $loader, array $managerConfig)
+    public function registerContainerConfiguration(LoaderInterface $loader, array $managerConfig): void
     {
-        $loader->load('@HeimrichHannotContaoFilenameSanitizerBundle/Resources/config/datacontainers.yml');
         $loader->load('@HeimrichHannotContaoFilenameSanitizerBundle/Resources/config/services.yml');
-        $loader->load('@HeimrichHannotContaoFilenameSanitizerBundle/Resources/config/listeners.yml');
-        $loader->load('@HeimrichHannotContaoFilenameSanitizerBundle/Resources/config/commands.yml');
     }
 }

@@ -1,6 +1,14 @@
 services:
   _defaults:
-    public: true
     autowire: true
+    autoconfigure: true
+    bind:
+      $projectDir: '%kernel.project_dir%'
 
-  HeimrichHannot\FilenameSanitizerBundle\Util\FilenameSanitizerUtil: ~
+  HeimrichHannot\FilenameSanitizerBundle\:
+    resource: '../../'
+    exclude: '../../{Resources,Event,HeimrichHannotContaoFilenameSanitizerBundle.php,ContaoManager}'
+
+  # config.php reads the defaults through the container
+  HeimrichHannot\FilenameSanitizerBundle\DataContainer\SettingsContainer:
+    public: true

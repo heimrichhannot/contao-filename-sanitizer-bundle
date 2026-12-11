@@ -6,11 +6,6 @@ use HeimrichHannot\FilenameSanitizerBundle\DataContainer\SettingsContainer;
 $dca = &$GLOBALS['TL_DCA']['tl_settings'];
 
 /**
- * Callbacks
- */
-$dca['config']['onload_callback']['filenameSanitizer'] = [SettingsContainer::class, 'modifyDca'];
-
-/**
  * Palettes
  */
 

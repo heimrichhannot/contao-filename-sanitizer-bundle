@@ -1,12 +1,11 @@
 <?php
 
-/**
- * Hooks
+/*
+ * Copyright (c) 2026 Heimrich & Hannot GmbH
+ *
+ * @license LGPL-3.0-or-later
  */
-$GLOBALS['TL_HOOKS']['postUpload']['sanitizeFilename'] = [\HeimrichHannot\FilenameSanitizerBundle\EventListener\HookListener::class, 'sanitizeFilenames'];
 
-// support for drafts bundle
-$GLOBALS['TL_HOOKS']['preUpload']['sanitizeFilename']  = [\HeimrichHannot\FilenameSanitizerBundle\EventListener\HookListener::class, 'sanitizeFilenamesPreUpload'];
+// The upload hook (postUpload) and the tl_files callbacks are registered by attributes (#[AsHook], #[AsCallback]).
 
-$settingsService = System::getContainer()->get(\HeimrichHannot\FilenameSanitizerBundle\DataContainer\SettingsContainer::class);
-$settingsService->setDefaults();
+\Contao\System::getContainer()->get(\HeimrichHannot\FilenameSanitizerBundle\DataContainer\SettingsContainer::class)->setDefaults();

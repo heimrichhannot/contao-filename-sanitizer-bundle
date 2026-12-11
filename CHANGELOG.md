@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.0] - unreleased
+
+- Changed: requires Contao 5.3+, PHP 8.1+ and Symfony 6.4/7
+- Changed: hook and callbacks registered by attributes (`#[AsHook]`, `#[AsCallback]`), services autoconfigured
+- Changed: `huh_filename_sanitizer:sanitize` is a Symfony command (`LockableTrait`); `--dry-run` and `--recursive` are flags without a value
+- Removed: dependency on heimrichhannot/contao-utils-bundle
+- Removed: the `preUpload` hook (Contao 5 has none); uploads are sanitized after the upload, as before through `postUpload`
+- Fixed: a file without an extension no longer gets a trailing dot
+- Fixed: the language files used the global `System` alias, which Contao 5 no longer has
+
 ## [2.4.3] - 2025-03-21
 - Fixed: configuration not shown in settings
 

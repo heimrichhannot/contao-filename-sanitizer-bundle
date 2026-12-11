@@ -1,7 +1,7 @@
 <?php
 
 /*
- * Copyright (c) 2021 Heimrich & Hannot GmbH
+ * Copyright (c) 2026 Heimrich & Hannot GmbH
  *
  * @license LGPL-3.0-or-later
  */
@@ -9,6 +9,7 @@
 namespace HeimrichHannot\FilenameSanitizerBundle\DataContainer;
 
 use Contao\Config;
+use Contao\CoreBundle\DependencyInjection\Attribute\AsCallback;
 use Contao\StringUtil;
 
 class SettingsContainer
@@ -54,7 +55,8 @@ class SettingsContainer
 
     const DOUBLE_SEPARATORS = ['--', '__', '––'];
 
-    public function modifyDca()
+    #[AsCallback(table: 'tl_settings', target: 'config.onload')]
+    public function modifyDca(): void
     {
         $dca = &$GLOBALS['TL_DCA']['tl_settings'];
         $alphabets = StringUtil::deserialize(Config::get('fs_validAlphabets'), true);
@@ -64,7 +66,7 @@ class SettingsContainer
         }
     }
 
-    public function setDefaults()
+    public function setDefaults(): void
     {
         foreach (static::DEFAULTS as $field => $value) {
             if (null === Config::get($field)) {
